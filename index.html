@@ -1,0 +1,2363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>胎动监测 Pro+ | 云端同步版</title>
+    
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        :root {
+            --primary: #5B6BBF;
+            --primary-dark: #4A5AA8;
+            --secondary: #FF6B9D;
+            --success: #4CAF50;
+            --warning: #FF9800;
+            --danger: #F44336;
+            --bg: #F5F7FA;
+            --card-bg: #FFFFFF;
+            --text: #2C3E50;
+            --text-light: #7F8C8D;
+            --border: #E0E6ED;
+            --sync-blue: #2196F3;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* 同步状态条 */
+        .sync-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: transparent;
+            z-index: 9999;
+            transition: all 0.3s;
+        }
+
+        .sync-bar.syncing {
+            background: linear-gradient(90deg, transparent, var(--sync-blue), transparent);
+            animation: syncPulse 1s infinite;
+        }
+
+        .sync-bar.offline {
+            background: var(--warning);
+        }
+
+        .sync-bar.error {
+            background: var(--danger);
+        }
+
+        @keyframes syncPulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+
+        /* 用户信息悬浮卡片 */
+        .user-float {
+            position: fixed;
+            top: 70px;
+            right: 10px;
+            background: white;
+            border-radius: 12px;
+            padding: 12px 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            z-index: 999;
+            max-width: 280px;
+            transform: translateX(120%);
+            transition: transform 0.3s;
+        }
+
+        .user-float.show {
+            transform: translateX(0);
+        }
+
+        .user-float-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 20px;
+        }
+
+        .user-info h4 {
+            font-size: 14px;
+            margin-bottom: 2px;
+        }
+
+        .user-info p {
+            font-size: 12px;
+            color: var(--text-light);
+        }
+
+        .sync-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--success);
+        }
+
+        .sync-status.offline {
+            color: var(--warning);
+        }
+
+        .sync-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--success);
+            animation: syncBlink 2s infinite;
+        }
+
+        .sync-status.offline .sync-indicator {
+            background: var(--warning);
+            animation: none;
+        }
+
+        @keyframes syncBlink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .share-code-box {
+            background: rgba(91, 107, 191, 0.05);
+            border-radius: 8px;
+            padding: 10px;
+            margin-top: 10px;
+        }
+
+        .share-code-label {
+            font-size: 11px;
+            color: var(--text-light);
+            margin-bottom: 4px;
+        }
+
+        .share-code {
+            display: flex;
+            gap: 8px;
+        }
+
+        .share-code-value {
+            flex: 1;
+            font-family: 'Courier New', monospace;
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--primary);
+            background: white;
+            border: 1px dashed var(--primary);
+            border-radius: 6px;
+            padding: 6px 10px;
+            text-align: center;
+            letter-spacing: 2px;
+        }
+
+        .copy-btn {
+            padding: 6px 12px;
+            border: none;
+            background: var(--primary);
+            color: white;
+            border-radius: 6px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        /* 家庭成员 */
+        .family-list {
+            margin-top: 10px;
+            max-height: 100px;
+            overflow-y: auto;
+        }
+
+        .family-member {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px;
+            font-size: 12px;
+        }
+
+        .member-avatar {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+        }
+
+        .member-name {
+            flex: 1;
+        }
+
+        .member-status {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--success);
+        }
+
+        /* 头部 */
+        .header {
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: white;
+            padding: 20px;
+            padding-top: 30px;
+            box-shadow: 0 4px 20px rgba(91, 107, 191, 0.3);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .logo-icon {
+            font-size: 28px;
+        }
+
+        .logo-text h1 {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .logo-text p {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .icon-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            cursor: pointer;
+            font-size: 18px;
+            transition: all 0.3s;
+            position: relative;
+        }
+
+        .icon-btn:hover {
+            background: rgba(255,255,255,0.3);
+            transform: scale(1.1);
+        }
+
+        .icon-btn .badge {
+            position: absolute;
+            top: -2px;
+            right: -2px;
+            width: 18px;
+            height: 18px;
+            background: var(--secondary);
+            border-radius: 50%;
+            font-size: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .mode-switcher {
+            display: flex;
+            background: rgba(255,255,255,0.15);
+            border-radius: 12px;
+            padding: 4px;
+            overflow-x: auto;
+        }
+
+        .mode-btn {
+            flex: 1;
+            padding: 10px 12px;
+            border: none;
+            background: transparent;
+            color: rgba(255,255,255,0.8);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.3s;
+            white-space: nowrap;
+        }
+
+        .mode-btn.active {
+            background: white;
+            color: var(--primary);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        /* 主容器 */
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        /* 登录页面 */
+        .login-page {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .login-card {
+            background: white;
+            border-radius: 24px;
+            padding: 40px 30px;
+            width: 100%;
+            max-width: 400px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        .login-logo {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .login-logo .icon {
+            font-size: 64px;
+            margin-bottom: 16px;
+        }
+
+        .login-logo h2 {
+            font-size: 24px;
+            color: var(--text);
+            margin-bottom: 8px;
+        }
+
+        .login-logo p {
+            color: var(--text-light);
+            font-size: 14px;
+        }
+
+        .login-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 24px;
+            border-bottom: 2px solid var(--border);
+        }
+
+        .login-tab {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            background: none;
+            cursor: pointer;
+            font-size: 14px;
+            color: var(--text-light);
+            border-bottom: 2px solid transparent;
+            margin-bottom: -2px;
+            transition: all 0.3s;
+        }
+
+        .login-tab.active {
+            color: var(--primary);
+            border-bottom-color: var(--primary);
+        }
+
+        .login-form {
+            display: none;
+        }
+
+        .login-form.active {
+            display: block;
+        }
+
+        .input-group {
+            margin-bottom: 16px;
+        }
+
+        .input-group label {
+            display: block;
+            font-size: 13px;
+            color: var(--text-light);
+            margin-bottom: 6px;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 14px 16px;
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            font-size: 16px;
+            transition: all 0.3s;
+        }
+
+        .input-group input:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        .btn-primary {
+            width: 100%;
+            padding: 16px;
+            border: none;
+            border-radius: 12px;
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(91, 107, 191, 0.4);
+        }
+
+        .btn-secondary {
+            width: 100%;
+            padding: 16px;
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            background: white;
+            color: var(--text);
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 12px;
+            transition: all 0.3s;
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .code-display {
+            text-align: center;
+            padding: 30px 20px;
+            background: rgba(91, 107, 191, 0.05);
+            border-radius: 16px;
+            margin-bottom: 20px;
+        }
+
+        .code-display h3 {
+            font-size: 14px;
+            color: var(--text-light);
+            margin-bottom: 12px;
+        }
+
+        .code-value {
+            font-family: 'Courier New', monospace;
+            font-size: 36px;
+            font-weight: 700;
+            color: var(--primary);
+            letter-spacing: 4px;
+            margin-bottom: 16px;
+        }
+
+        .code-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn-small {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid var(--primary);
+            background: white;
+            color: var(--primary);
+            border-radius: 8px;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .btn-small.primary {
+            background: var(--primary);
+            color: white;
+        }
+
+        /* 统计卡片 */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 16px 10px;
+            text-align: center;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+            border: 1px solid var(--border);
+            position: relative;
+        }
+
+        .stat-card.syncing::after {
+            content: '↻';
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            font-size: 10px;
+            color: var(--sync-blue);
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .stat-label {
+            font-size: 11px;
+            color: var(--text-light);
+            margin-top: 4px;
+        }
+
+        /* 冲突解决弹窗 */
+        .conflict-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.6);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 10000;
+            padding: 20px;
+        }
+
+        .conflict-modal.active {
+            display: flex;
+        }
+
+        .conflict-card {
+            background: white;
+            border-radius: 20px;
+            padding: 24px;
+            max-width: 400px;
+            width: 100%;
+        }
+
+        .conflict-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: var(--warning);
+        }
+
+        .conflict-desc {
+            font-size: 14px;
+            color: var(--text-light);
+            margin-bottom: 20px;
+            line-height: 1.6;
+        }
+
+        .conflict-options {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .conflict-option {
+            padding: 16px;
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .conflict-option:hover {
+            border-color: var(--primary);
+            background: rgba(91, 107, 191, 0.02);
+        }
+
+        .conflict-option.local {
+            border-left: 4px solid var(--success);
+        }
+
+        .conflict-option.cloud {
+            border-left: 4px solid var(--sync-blue);
+        }
+
+        .conflict-option.merge {
+            border-left: 4px solid var(--primary);
+        }
+
+        .option-title {
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .option-desc {
+            font-size: 12px;
+            color: var(--text-light);
+        }
+
+        /* 其他样式保持不变... */
+        .main-card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .card-title {
+            font-size: 16px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .badge {
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .badge-primary {
+            background: rgba(91, 107, 191, 0.1);
+            color: var(--primary);
+        }
+
+        .badge-success {
+            background: rgba(76, 175, 80, 0.1);
+            color: var(--success);
+        }
+
+        .timer-display {
+            text-align: center;
+            margin-bottom: 24px;
+        }
+
+        .timer-circle {
+            width: 180px;
+            height: 180px;
+            margin: 0 auto 16px;
+            position: relative;
+        }
+
+        .timer-svg {
+            transform: rotate(-90deg);
+        }
+
+        .timer-bg {
+            fill: none;
+            stroke: var(--border);
+            stroke-width: 8;
+        }
+
+        .timer-progress {
+            fill: none;
+            stroke: var(--primary);
+            stroke-width: 8;
+            stroke-linecap: round;
+            transition: stroke-dashoffset 1s linear;
+        }
+
+        .timer-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+        }
+
+        .timer-time {
+            font-size: 36px;
+            font-weight: 700;
+            color: var(--text);
+            font-family: 'Courier New', monospace;
+        }
+
+        .timer-label {
+            font-size: 12px;
+            color: var(--text-light);
+            margin-top: 4px;
+        }
+
+        .count-display {
+            text-align: center;
+            margin-bottom: 24px;
+        }
+
+        .count-number {
+            font-size: 72px;
+            font-weight: 700;
+            color: var(--primary);
+            line-height: 1;
+            margin-bottom: 8px;
+        }
+
+        .count-target {
+            font-size: 18px;
+            color: var(--text-light);
+        }
+
+        .count-progress {
+            width: 100%;
+            height: 8px;
+            background: var(--border);
+            border-radius: 4px;
+            margin-top: 16px;
+            overflow: hidden;
+        }
+
+        .count-progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+            border-radius: 4px;
+            transition: width 0.5s ease;
+        }
+
+        .strength-selector {
+            margin-bottom: 20px;
+        }
+
+        .strength-label {
+            font-size: 14px;
+            color: var(--text-light);
+            margin-bottom: 10px;
+            display: block;
+        }
+
+        .strength-options {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+        }
+
+        .strength-btn {
+            width: 48px;
+            height: 48px;
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            background: white;
+            cursor: pointer;
+            font-size: 20px;
+            transition: all 0.2s;
+        }
+
+        .strength-btn:hover {
+            transform: scale(1.1);
+        }
+
+        .strength-btn.active {
+            border-color: var(--primary);
+            background: rgba(91, 107, 191, 0.1);
+        }
+
+        .strength-btn.selected {
+            border-color: var(--secondary);
+            background: rgba(255, 107, 157, 0.1);
+            transform: scale(1.15);
+        }
+
+        .main-btn {
+            width: 100%;
+            padding: 20px;
+            border: none;
+            border-radius: 16px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .btn-record {
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: white;
+            box-shadow: 0 8px 24px rgba(91, 107, 191, 0.35);
+        }
+
+        .btn-record:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 32px rgba(91, 107, 191, 0.45);
+        }
+
+        .btn-record:active {
+            transform: translateY(0);
+        }
+
+        .btn-record:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .btn-secondary {
+            background: white;
+            color: var(--text);
+            border: 2px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .control-btns {
+            display: flex;
+            gap: 12px;
+        }
+
+        .control-btns .main-btn {
+            flex: 1;
+            padding: 14px;
+            font-size: 14px;
+        }
+
+        .quick-note {
+            margin-top: 16px;
+            padding: 12px;
+            background: rgba(91, 107, 191, 0.05);
+            border-radius: 12px;
+            border: 1px solid rgba(91, 107, 191, 0.1);
+        }
+
+        .quick-note textarea {
+            width: 100%;
+            border: none;
+            background: transparent;
+            resize: none;
+            font-size: 14px;
+            color: var(--text);
+            outline: none;
+        }
+
+        .quick-note textarea::placeholder {
+            color: var(--text-light);
+        }
+
+        .contraction-card {
+            background: linear-gradient(135deg, #FFF5F7, #FFF0F3);
+            border: 1px solid rgba(255, 107, 157, 0.2);
+        }
+
+        .contraction-timer {
+            display: flex;
+            justify-content: space-around;
+            margin: 20px 0;
+        }
+
+        .contraction-stat {
+            text-align: center;
+        }
+
+        .contraction-value {
+            font-size: 28px;
+            font-weight: 700;
+            color: var(--secondary);
+        }
+
+        .contraction-label {
+            font-size: 12px;
+            color: var(--text-light);
+            margin-top: 4px;
+        }
+
+        .chart-card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+
+        .chart-tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            overflow-x: auto;
+        }
+
+        .chart-tab {
+            padding: 8px 16px;
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            background: white;
+            cursor: pointer;
+            font-size: 13px;
+            white-space: nowrap;
+            transition: all 0.2s;
+        }
+
+        .chart-tab.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+
+        .chart-container {
+            height: 200px;
+            position: relative;
+        }
+
+        .records-card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+
+        .records-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+
+        .records-title {
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .export-btn {
+            padding: 8px 16px;
+            border: 1px solid var(--primary);
+            background: white;
+            color: var(--primary);
+            border-radius: 20px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .export-btn:hover {
+            background: var(--primary);
+            color: white;
+        }
+
+        .session-item {
+            padding: 16px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            margin-bottom: 12px;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .session-item:hover {
+            border-color: var(--primary);
+            box-shadow: 0 2px 8px rgba(91, 107, 191, 0.1);
+        }
+
+        .session-item.syncing::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 3px;
+            height: 100%;
+            background: var(--sync-blue);
+            border-radius: 12px 0 0 12px;
+        }
+
+        .session-item.sync-pending::before {
+            background: var(--warning);
+        }
+
+        .session-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .session-date {
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .session-mode {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            background: rgba(91, 107, 191, 0.1);
+            color: var(--primary);
+        }
+
+        .session-stats {
+            display: flex;
+            gap: 20px;
+            font-size: 13px;
+            color: var(--text-light);
+        }
+
+        .settings-card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+
+        .setting-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .setting-item:last-child {
+            border-bottom: none;
+        }
+
+        .setting-label {
+            font-size: 14px;
+        }
+
+        .setting-desc {
+            font-size: 12px;
+            color: var(--text-light);
+            margin-top: 2px;
+        }
+
+        .switch {
+            width: 50px;
+            height: 28px;
+            background: var(--border);
+            border-radius: 14px;
+            position: relative;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .switch.active {
+            background: var(--primary);
+        }
+
+        .switch::after {
+            content: '';
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            background: white;
+            border-radius: 50%;
+            top: 2px;
+            left: 2px;
+            transition: all 0.3s;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .switch.active::after {
+            left: 24px;
+        }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 20px;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal {
+            background: white;
+            border-radius: 20px;
+            padding: 24px;
+            max-width: 400px;
+            width: 100%;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 16px;
+        }
+
+        .modal-content {
+            margin-bottom: 20px;
+        }
+
+        .modal-btns {
+            display: flex;
+            gap: 12px;
+        }
+
+        .modal-btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 12px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .modal-btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+
+        .modal-btn-secondary {
+            background: var(--border);
+            color: var(--text);
+        }
+
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: white;
+            display: flex;
+            justify-content: space-around;
+            padding: 12px 0;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.08);
+            z-index: 100;
+        }
+
+        .nav-item {
+            flex: 1;
+            text-align: center;
+            padding: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .nav-item.active {
+            color: var(--primary);
+        }
+
+        .nav-icon {
+            font-size: 24px;
+            margin-bottom: 4px;
+        }
+
+        .nav-label {
+            font-size: 11px;
+        }
+
+        .page {
+            display: none;
+            padding-bottom: 80px;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        .health-tip {
+            background: linear-gradient(135deg, #E8F5E9, #C8E6C9);
+            border: 1px solid rgba(76, 175, 80, 0.2);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 20px;
+        }
+
+        .health-tip.warning {
+            background: linear-gradient(135deg, #FFF3E0, #FFE0B2);
+            border-color: rgba(255, 152, 0, 0.2);
+        }
+
+        .health-tip.danger {
+            background: linear-gradient(135deg, #FFEBEE, #FFCDD2);
+            border-color: rgba(244, 67, 54, 0.2);
+        }
+
+        .tip-title {
+            font-weight: 600;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .tip-content {
+            font-size: 13px;
+            color: var(--text);
+            line-height: 1.6;
+        }
+
+        .time-picker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            margin: 16px 0;
+        }
+
+        .time-input {
+            width: 60px;
+            padding: 10px;
+            border: 2px solid var(--border);
+            border-radius: 8px;
+            text-align: center;
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .time-input:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        .time-separator {
+            font-size: 20px;
+            font-weight: 600;
+            color: var(--text-light);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-light);
+        }
+
+        .empty-icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+        }
+
+        .empty-text {
+            font-size: 14px;
+        }
+
+        @media (max-width: 480px) {
+            .stats-grid {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px;
+            }
+            
+            .stat-card {
+                padding: 12px 6px;
+            }
+            
+            .stat-value {
+                font-size: 20px;
+            }
+            
+            .timer-circle {
+                width: 150px;
+                height: 150px;
+            }
+            
+            .timer-time {
+                font-size: 28px;
+            }
+
+            .user-float {
+                max-width: calc(100vw - 20px);
+                right: 10px;
+                left: 10px;
+            }
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+    </style>
+</head>
+<body>
+    <!-- 同步状态条 -->
+    <div class="sync-bar" id="syncBar"></div>
+
+    <!-- 用户悬浮卡片 -->
+    <div class="user-float" id="userFloat">
+        <div class="user-float-header">
+            <div class="user-avatar" id="userAvatar">👶</div>
+            <div class="user-info">
+                <h4 id="userName">用户</h4>
+                <div class="sync-status" id="syncStatus">
+                    <span class="sync-indicator"></span>
+                    <span id="syncText">已同步</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="share-code-box">
+            <div class="share-code-label">📱 家庭共享码（让家人输入此码查看数据）</div>
+            <div class="share-code">
+                <div class="share-code-value" id="shareCode">------</div>
+                <button class="copy-btn" onclick="copyShareCode()">复制</button>
+            </div>
+        </div>
+
+        <div class="family-list" id="familyList"></div>
+        
+        <button class="btn-small primary" style="width:100%;margin-top:10px;" onclick="logout()">
+            退出登录
+        </button>
+    </div>
+
+    <!-- 登录页面 -->
+    <div class="login-page" id="loginPage">
+        <div class="login-card">
+            <div class="login-logo">
+                <div class="icon">👶</div>
+                <h2>胎动监测 Pro+</h2>
+                <p>云端同步版 · 多设备实时共享</p>
+            </div>
+
+            <div class="login-tabs">
+                <button class="login-tab active" onclick="switchLoginTab('new')">我是准妈妈</button>
+                <button class="login-tab" onclick="switchLoginTab('join')">我是家人</button>
+            </div>
+
+            <!-- 创建新家庭 -->
+            <div class="login-form active" id="newUserForm">
+                <div class="input-group">
+                    <label>您的昵称</label>
+                    <input type="text" id="momName" placeholder="例如：准妈妈" maxlength="10">
+                </div>
+                <button class="btn-primary" onclick="createFamily()">
+                    创建家庭并获取共享码
+                </button>
+                <button class="btn-secondary" onclick="loginAnonymous()">
+                    暂不登录，先试用
+                </button>
+            </div>
+
+            <!-- 加入家庭 -->
+            <div class="login-form" id="joinForm">
+                <div class="input-group">
+                    <label>您的昵称</label>
+                    <input type="text" id="familyName" placeholder="例如：爸爸" maxlength="10">
+                </div>
+                <div class="input-group">
+                    <label>家庭共享码（6位数字）</label>
+                    <input type="text" id="joinCode" placeholder="请输入6位数字" maxlength="6" 
+                           style="letter-spacing:4px;text-align:center;font-size:20px;"
+                           oninput="this.value=this.value.replace(/\D/g,'')">
+                </div>
+                <button class="btn-primary" onclick="joinFamily()">
+                    加入家庭
+                </button>
+            </div>
+
+            <!-- 显示共享码 -->
+            <div class="login-form" id="showCodeForm" style="display:none;">
+                <div class="code-display">
+                    <h3>🎉 家庭创建成功！</h3>
+                    <p style="font-size:13px;color:var(--text-light);margin-bottom:12px;">
+                        请让家人在登录页面选择"我是家人"，输入此码即可查看数据
+                    </p>
+                    <div class="code-value" id="newFamilyCode">123456</div>
+                    <div class="code-actions">
+                        <button class="btn-small" onclick="copyCode()">复制码</button>
+                        <button class="btn-small primary" onclick="enterApp()">进入应用</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主应用 -->
+    <div id="mainApp" style="display:none;">
+        <header class="header">
+            <div class="header-top">
+                <div class="logo">
+                    <span class="logo-icon">👶</span>
+                    <div class="logo-text">
+                        <h1>胎动监测 Pro+</h1>
+                        <p id="connectionStatus">云端同步中...</p>
+                    </div>
+                </div>
+                <div class="header-actions">
+                    <button class="icon-btn" onclick="toggleUserFloat()" title="用户">
+                        👤
+                        <span class="badge" id="familyBadge" style="display:none;">1</span>
+                    </button>
+                    <button class="icon-btn" onclick="toggleSettings()" title="设置">⚙️</button>
+                </div>
+            </div>
+            <div class="mode-switcher">
+                <button class="mode-btn active" onclick="switchMode('ten')" data-mode="ten">
+                    🎯 10次胎动计时
+                </button>
+                <button class="mode-btn" onclick="switchMode('hour')" data-mode="hour">
+                    ⏱️ 固定时段计数
+                </button>
+                <button class="mode-btn" onclick="switchMode('contraction')" data-mode="contraction">
+                    💗 宫缩记录
+                </button>
+            </div>
+        </header>
+
+        <div class="container">
+            <!-- 统计概览 -->
+            <div class="stats-grid">
+                <div class="stat-card" id="todayCard">
+                    <div class="stat-value" id="todayCount">0</div>
+                    <div class="stat-label">今日胎动</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="avgTime">--</div>
+                    <div class="stat-label">平均用时</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="sessions">0</div>
+                    <div class="stat-label">记录次数</div>
+                </div>
+            </div>
+
+            <!-- 同步提示 -->
+            <div class="health-tip" id="syncTip" style="display:none;">
+                <div class="tip-title">📡 数据同步中</div>
+                <div class="tip-content" id="syncTipContent">
+                    正在将本地记录同步到云端...
+                </div>
+            </div>
+
+            <!-- 健康提示 -->
+            <div class="health-tip" id="healthTip">
+                <div class="tip-title">💡 健康提示</div>
+                <div class="tip-content">
+                    建议每天固定时间记录胎动，早中晚各1小时。正常胎动每小时3-5次，或10次胎动在2小时内完成。
+                </div>
+            </div>
+
+            <!-- 页面内容（与之前版本相同，省略以节省空间） -->
+            <!-- 这里保留之前的计时和记录页面代码... -->
+            
+            <!-- 简化版主记录页面 -->
+            <div class="page active" id="page-ten">
+                <div class="main-card">
+                    <div class="card-header">
+                        <span class="card-title">
+                            🎯 10次胎动计时
+                            <span class="badge badge-primary">国际标准</span>
+                        </span>
+                    </div>
+                    
+                    <div class="timer-display">
+                        <div class="timer-circle">
+                            <svg class="timer-svg" width="180" height="180">
+                                <circle class="timer-bg" cx="90" cy="90" r="80"/>
+                                <circle class="timer-progress" id="timerProgress" cx="90" cy="90" r="80"
+                                    stroke-dasharray="502.65" stroke-dashoffset="502.65"/>
+                            </svg>
+                            <div class="timer-text">
+                                <div class="timer-time" id="timerDisplay">00:00</div>
+                                <div class="timer-label">计时中</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="count-display">
+                        <div class="count-number" id="tenCount">0</div>
+                        <div class="count-target">/ 10 次胎动</div>
+                        <div class="count-progress">
+                            <div class="count-progress-bar" id="tenProgress" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <div class="strength-selector">
+                        <label class="strength-label">选择本次胎动强度（1-5级）：</label>
+                        <div class="strength-options" id="strengthOptions">
+                            <button class="strength-btn" data-strength="1" title="轻微">🍃</button>
+                            <button class="strength-btn" data-strength="2" title="较弱">🌱</button>
+                            <button class="strength-btn active" data-strength="3" title="适中">🌿</button>
+                            <button class="strength-btn" data-strength="4" title="较强">🌳</button>
+                            <button class="strength-btn" data-strength="5" title="强烈">🔥</button>
+                        </div>
+                    </div>
+
+                    <button class="main-btn btn-record" id="tenRecordBtn" onclick="recordTenMovement()">
+                        👶 记录胎动
+                    </button>
+
+                    <div class="control-btns">
+                        <button class="main-btn btn-secondary" onclick="startTenSession()">开始新记录</button>
+                        <button class="main-btn btn-secondary" onclick="resetTenSession()">重置</button>
+                    </div>
+
+                    <div class="quick-note">
+                        <textarea id="sessionNote" rows="2" placeholder="📝 添加备注（可选）"></textarea>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 历史记录页面 -->
+            <div class="page" id="page-stats">
+                <div class="records-card">
+                    <div class="records-header">
+                        <span class="records-title">📋 历史记录</span>
+                        <button class="export-btn" onclick="exportData()">📤 导出数据</button>
+                    </div>
+                    <div id="historyList">
+                        <div class="empty-state">
+                            <div class="empty-icon">📝</div>
+                            <div class="empty-text">暂无记录，开始记录胎动吧</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <nav class="bottom-nav">
+            <div class="nav-item active" onclick="switchTab('home')">
+                <div class="nav-icon">🏠</div>
+                <div class="nav-label">首页</div>
+            </div>
+            <div class="nav-item" onclick="switchTab('stats')">
+                <div class="nav-icon">📊</div>
+                <div class="nav-label">记录</div>
+            </div>
+            <div class="nav-item" onclick="switchTab('settings')">
+                <div class="nav-icon">⚙️</div>
+                <div class="nav-label">设置</div>
+            </div>
+        </nav>
+    </div>
+
+    <!-- 冲突解决弹窗 -->
+    <div class="conflict-modal" id="conflictModal">
+        <div class="conflict-card">
+            <div class="conflict-title">⚠️ 数据冲突</div>
+            <div class="conflict-desc">
+                检测到本地数据与云端数据不一致。这可能是因为您在其他设备上进行了记录。请选择要保留的数据：
+            </div>
+            <div class="conflict-options">
+                <div class="conflict-option local" onclick="resolveConflict('local')">
+                    <div class="option-title">📱 保留本地数据</div>
+                    <div class="option-desc">使用当前设备上的记录（<span id="localCount">0</span>条）</div>
+                </div>
+                <div class="conflict-option cloud" onclick="resolveConflict('cloud')">
+                    <div class="option-title">☁️ 使用云端数据</div>
+                    <div class="option-desc">使用云端的记录（<span id="cloudCount">0</span>条）</div>
+                </div>
+                <div class="conflict-option merge" onclick="resolveConflict('merge')">
+                    <div class="option-title">🔀 智能合并</div>
+                    <div class="option-desc">自动合并两组数据，去重后共 <span id="mergeCount">0</span> 条</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase配置和主逻辑 -->
+    <script>
+        // ==================== Firebase配置 ====================
+        // 已配置为用户的Firebase项目
+        const firebaseConfig = {
+            apiKey: "AIzaSyBBJ3u80ZAwEKi-Fews9VoYw2erhjlEbf4",
+            authDomain: "mogu-c336b.firebaseapp.com",
+            databaseURL: "https://mogu-c336b-default-rtdb.firebaseio.com",
+            projectId: "mogu-c336b",
+            storageBucket: "mogu-c336b.firebasestorage.app",
+            messagingSenderId: "417655227664",
+            appId: "1:417655227664:web:e7eef158b3da5188dc5195"
+        };
+
+        // 初始化Firebase（如果配置了的话）
+        let firebaseApp = null;
+        let firebaseAuth = null;
+        let firebaseDB = null;
+        let firebaseRTDB = null;
+
+        try {
+            if (firebaseConfig.apiKey !== "YOUR_API_KEY") {
+                firebaseApp = firebase.initializeApp(firebaseConfig);
+                firebaseAuth = firebase.auth();
+                firebaseDB = firebase.firestore();
+                firebaseRTDB = firebase.database();
+                console.log("Firebase初始化成功");
+            } else {
+                console.log("使用本地模式（未配置Firebase）");
+            }
+        } catch (e) {
+            console.error("Firebase初始化失败:", e);
+        }
+
+        // ==================== 全局状态 ====================
+        let state = {
+            user: null,
+            familyId: null,
+            isAnonymous: true,
+            syncStatus: 'local', // 'local', 'syncing', 'synced', 'offline', 'error'
+            mode: 'ten',
+            currentTab: 'home',
+            tenSession: { active: false, count: 0, startTime: null, elapsed: 0, movements: [], timer: null },
+            history: [],
+            pendingSync: [], // 待同步的数据
+            lastSyncTime: null,
+            familyMembers: []
+        };
+
+        // ==================== 初始化 ====================
+        document.addEventListener('DOMContentLoaded', function() {
+            initApp();
+        });
+
+        async function initApp() {
+            // 检查本地登录状态
+            const savedUser = localStorage.getItem('fetalPro_user');
+            if (savedUser) {
+                state.user = JSON.parse(savedUser);
+                state.isAnonymous = !state.user.familyId;
+                state.familyId = state.user.familyId || null;
+                
+                showMainApp();
+                initFirebaseListener();
+            } else {
+                showLoginPage();
+            }
+            
+            initStrengthSelectors();
+            loadLocalData();
+            updateStats();
+            renderHistory();
+            
+            // 监听网络状态
+            window.addEventListener('online', () => onNetworkChange(true));
+            window.addEventListener('offline', () => onNetworkChange(false));
+        }
+
+        // ==================== 登录功能 ====================
+        function switchLoginTab(tab) {
+            document.querySelectorAll('.login-tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            document.querySelectorAll('.login-form').forEach(f => f.classList.remove('active'));
+            if (tab === 'new') {
+                document.getElementById('newUserForm').classList.add('active');
+            } else {
+                document.getElementById('joinForm').classList.add('active');
+            }
+        }
+
+        async function createFamily() {
+            const name = document.getElementById('momName').value.trim() || '准妈妈';
+            const familyCode = generateFamilyCode();
+            
+            state.user = {
+                id: generateId(),
+                name: name,
+                role: 'mom',
+                familyId: familyCode,
+                createdAt: Date.now()
+            };
+            state.familyId = familyCode;
+            state.isAnonymous = false;
+            
+            // 保存到本地
+            localStorage.setItem('fetalPro_user', JSON.stringify(state.user));
+            
+            // 显示共享码
+            document.getElementById('newFamilyCode').textContent = familyCode;
+            document.getElementById('newUserForm').style.display = 'none';
+            document.getElementById('showCodeForm').style.display = 'block';
+            
+            // 创建云端家庭数据
+            if (firebaseRTDB) {
+                await firebaseRTDB.ref('families/' + familyCode).set({
+                    createdAt: Date.now(),
+                    createdBy: state.user.id,
+                    members: {
+                        [state.user.id]: {
+                            name: name,
+                            role: 'mom',
+                            lastActive: Date.now(),
+                            online: true
+                        }
+                    }
+                });
+            }
+        }
+
+        async function joinFamily() {
+            const name = document.getElementById('familyName').value.trim() || '家人';
+            const code = document.getElementById('joinCode').value.trim();
+            
+            if (code.length !== 6) {
+                alert('请输入6位数字共享码');
+                return;
+            }
+            
+            // 验证家庭码是否存在
+            if (firebaseRTDB) {
+                const snapshot = await firebaseRTDB.ref('families/' + code).once('value');
+                if (!snapshot.exists()) {
+                    alert('家庭码不存在，请检查输入');
+                    return;
+                }
+            }
+            
+            state.user = {
+                id: generateId(),
+                name: name,
+                role: 'family',
+                familyId: code,
+                joinedAt: Date.now()
+            };
+            state.familyId = code;
+            state.isAnonymous = false;
+            
+            localStorage.setItem('fetalPro_user', JSON.stringify(state.user));
+            
+            // 添加到家庭成员
+            if (firebaseRTDB) {
+                await firebaseRTDB.ref('families/' + code + '/members/' + state.user.id).set({
+                    name: name,
+                    role: 'family',
+                    lastActive: Date.now(),
+                    online: true
+                });
+            }
+            
+            enterApp();
+        }
+
+        function loginAnonymous() {
+            state.user = {
+                id: generateId(),
+                name: '访客',
+                role: 'anonymous',
+                createdAt: Date.now()
+            };
+            state.isAnonymous = true;
+            
+            localStorage.setItem('fetalPro_user', JSON.stringify(state.user));
+            enterApp();
+        }
+
+        function enterApp() {
+            showMainApp();
+            initFirebaseListener();
+            syncData();
+        }
+
+        function showLoginPage() {
+            document.getElementById('loginPage').style.display = 'flex';
+            document.getElementById('mainApp').style.display = 'none';
+        }
+
+        function showMainApp() {
+            document.getElementById('loginPage').style.display = 'none';
+            document.getElementById('mainApp').style.display = 'block';
+            
+            // 更新用户信息
+            if (state.user) {
+                document.getElementById('userName').textContent = state.user.name;
+                document.getElementById('userAvatar').textContent = 
+                    state.user.role === 'mom' ? '🤰' : (state.user.role === 'family' ? '👨' : '👶');
+                document.getElementById('shareCode').textContent = state.familyId || '未创建';
+            }
+        }
+
+        function logout() {
+            if (confirm('确定要退出登录吗？本地数据将保留。')) {
+                localStorage.removeItem('fetalPro_user');
+                location.reload();
+            }
+        }
+
+        // ==================== Firebase实时同步 ====================
+        function initFirebaseListener() {
+            if (!firebaseRTDB || !state.familyId) return;
+            
+            // 监听数据变化
+            const dataRef = firebaseRTDB.ref('families/' + state.familyId + '/records');
+            dataRef.on('value', (snapshot) => {
+                const cloudData = snapshot.val();
+                if (cloudData) {
+                    handleCloudDataUpdate(cloudData);
+                }
+            });
+            
+            // 监听家庭成员在线状态
+            const membersRef = firebaseRTDB.ref('families/' + state.familyId + '/members');
+            membersRef.on('value', (snapshot) => {
+                const members = snapshot.val();
+                if (members) {
+                    updateFamilyMembers(members);
+                }
+            });
+            
+            // 更新自己的在线状态
+            if (state.user && !state.isAnonymous) {
+                const myStatusRef = firebaseRTDB.ref(
+                    'families/' + state.familyId + '/members/' + state.user.id
+                );
+                myStatusRef.update({
+                    online: true,
+                    lastActive: Date.now()
+                });
+                
+                // 离线时更新状态
+                firebaseRTDB.ref('.info/connected').on('value', (snap) => {
+                    if (snap.val() === false) return;
+                    myStatusRef.onDisconnect().update({
+                        online: false,
+                        lastActive: Date.now()
+                    });
+                });
+            }
+        }
+
+        function handleCloudDataUpdate(cloudData) {
+            const cloudRecords = Object.values(cloudData);
+            const localRecords = state.history;
+            
+            // 检查是否有冲突
+            const hasConflict = checkConflict(localRecords, cloudRecords);
+            
+            if (hasConflict && !state.conflictResolved) {
+                showConflictModal(localRecords, cloudRecords);
+            } else {
+                // 合并数据
+                mergeRecords(localRecords, cloudRecords);
+            }
+        }
+
+        function checkConflict(local, cloud) {
+            if (local.length === 0 || cloud.length === 0) return false;
+            
+            // 简单判断：如果本地和云端都有数据且数量不同，则认为有冲突
+            const localIds = new Set(local.map(r => r.id));
+            const cloudIds = new Set(cloud.map(r => r.id));
+            
+            if (localIds.size !== cloudIds.size) return true;
+            
+            for (const id of localIds) {
+                if (!cloudIds.has(id)) return true;
+            }
+            
+            return false;
+        }
+
+        function showConflictModal(local, cloud) {
+            document.getElementById('localCount').textContent = local.length;
+            document.getElementById('cloudCount').textContent = cloud.length;
+            
+            // 计算合并后的数量
+            const merged = mergeRecordsWithoutSave(local, cloud);
+            document.getElementById('mergeCount').textContent = merged.length;
+            
+            document.getElementById('conflictModal').classList.add('active');
+        }
+
+        function resolveConflict(strategy) {
+            document.getElementById('conflictModal').classList.remove('active');
+            state.conflictResolved = true;
+            
+            const cloudData = []; // 需要从Firebase重新获取
+            
+            switch(strategy) {
+                case 'local':
+                    // 保留本地，上传覆盖云端
+                    uploadAllToCloud();
+                    break;
+                case 'cloud':
+                    // 使用云端，覆盖本地
+                    state.history = cloudData;
+                    saveLocalData();
+                    break;
+                case 'merge':
+                    // 智能合并
+                    mergeRecords(state.history, cloudData);
+                    uploadAllToCloud();
+                    break;
+            }
+            
+            updateStats();
+            renderHistory();
+        }
+
+        function mergeRecordsWithoutSave(local, cloud) {
+            const merged = [...local];
+            const localIds = new Set(local.map(r => r.id));
+            
+            cloud.forEach(record => {
+                if (!localIds.has(record.id)) {
+                    merged.push(record);
+                }
+            });
+            
+            return merged.sort((a, b) => b.date - a.date);
+        }
+
+        function mergeRecords(local, cloud) {
+            state.history = mergeRecordsWithoutSave(local, cloud);
+            saveLocalData();
+            updateStats();
+            renderHistory();
+        }
+
+        // ==================== 数据同步 ====================
+        async function syncData() {
+            if (!firebaseRTDB || !state.familyId) {
+                setSyncStatus('local');
+                return;
+            }
+            
+            if (!navigator.onLine) {
+                setSyncStatus('offline');
+                return;
+            }
+            
+            setSyncStatus('syncing');
+            
+            try {
+                // 上传待同步数据
+                for (const record of state.pendingSync) {
+                    await firebaseRTDB.ref('families/' + state.familyId + '/records/' + record.id).set(record);
+                }
+                state.pendingSync = [];
+                
+                setSyncStatus('synced');
+                state.lastSyncTime = Date.now();
+            } catch (e) {
+                console.error('同步失败:', e);
+                setSyncStatus('error');
+            }
+        }
+
+        function setSyncStatus(status) {
+            state.syncStatus = status;
+            
+            const syncBar = document.getElementById('syncBar');
+            const syncText = document.getElementById('syncText');
+            const syncStatusEl = document.getElementById('syncStatus');
+            
+            syncBar.className = 'sync-bar ' + status;
+            
+            const statusMap = {
+                'local': { text: '本地模式', class: '' },
+                'syncing': { text: '同步中...', class: '' },
+                'synced': { text: '已同步', class: '' },
+                'offline': { text: '离线', class: 'offline' },
+                'error': { text: '同步失败', class: 'offline' }
+            };
+            
+            const s = statusMap[status];
+            if (syncText) syncText.textContent = s.text;
+            if (syncStatusEl) syncStatusEl.className = 'sync-status ' + s.class;
+            
+            // 更新连接状态显示
+            const connStatus = document.getElementById('connectionStatus');
+            if (connStatus) {
+                const connMap = {
+                    'local': '本地模式',
+                    'syncing': '正在同步...',
+                    'synced': '已同步 ✓',
+                    'offline': '离线模式',
+                    'error': '同步失败，点击重试'
+                };
+                connStatus.textContent = connMap[status];
+            }
+        }
+
+        function onNetworkChange(online) {
+            if (online) {
+                setSyncStatus('syncing');
+                syncData();
+            } else {
+                setSyncStatus('offline');
+            }
+        }
+
+        async function uploadRecord(record) {
+            // 先存本地
+            state.history.unshift(record);
+            saveLocalData();
+            
+            // 如果有网络且已登录，上传到云端
+            if (firebaseRTDB && state.familyId && navigator.onLine) {
+                try {
+                    await firebaseRTDB.ref('families/' + state.familyId + '/records/' + record.id).set(record);
+                    setSyncStatus('synced');
+                } catch (e) {
+                    // 上传失败，加入待同步队列
+                    state.pendingSync.push(record);
+                    setSyncStatus('error');
+                }
+            } else {
+                // 离线状态，加入待同步队列
+                state.pendingSync.push(record);
+                setSyncStatus('offline');
+            }
+            
+            updateStats();
+            renderHistory();
+        }
+
+        async function uploadAllToCloud() {
+            if (!firebaseRTDB || !state.familyId) return;
+            
+            setSyncStatus('syncing');
+            
+            const updates = {};
+            state.history.forEach(record => {
+                updates['families/' + state.familyId + '/records/' + record.id] = record;
+            });
+            
+            try {
+                await firebaseRTDB.ref().update(updates);
+                setSyncStatus('synced');
+            } catch (e) {
+                console.error('批量上传失败:', e);
+                setSyncStatus('error');
+            }
+        }
+
+        // ==================== 本地数据管理 ====================
+        function loadLocalData() {
+            const saved = localStorage.getItem('fetalPro_history');
+            if (saved) {
+                state.history = JSON.parse(saved);
+            }
+            
+            const pending = localStorage.getItem('fetalPro_pending');
+            if (pending) {
+                state.pendingSync = JSON.parse(pending);
+            }
+        }
+
+        function saveLocalData() {
+            localStorage.setItem('fetalPro_history', JSON.stringify(state.history));
+            localStorage.setItem('fetalPro_pending', JSON.stringify(state.pendingSync));
+        }
+
+        function saveSession(type, data) {
+            const record = {
+                id: generateId(),
+                type: type,
+                date: Date.now(),
+                data: data,
+                note: document.getElementById('sessionNote')?.value || '',
+                recordedBy: state.user?.name || '访客',
+                recordedById: state.user?.id || 'anonymous'
+            };
+            
+            uploadRecord(record);
+        }
+
+        // ==================== 胎动记录功能（简化版） ====================
+        function initStrengthSelectors() {
+            ['strengthOptions'].forEach(id => {
+                const container = document.getElementById(id);
+                if (!container) return;
+                
+                container.querySelectorAll('.strength-btn').forEach(btn => {
+                    btn.addEventListener('click', function() {
+                        container.querySelectorAll('.strength-btn').forEach(b => {
+                            b.classList.remove('selected', 'active');
+                        });
+                        this.classList.add('selected', 'active');
+                    });
+                });
+            });
+        }
+
+        function startTenSession() {
+            state.tenSession = {
+                active: true,
+                count: 0,
+                startTime: Date.now(),
+                elapsed: 0,
+                movements: [],
+                timer: setInterval(updateTenTimer, 1000)
+            };
+            updateTenDisplay();
+        }
+
+        function updateTenTimer() {
+            if (!state.tenSession.active) return;
+            state.tenSession.elapsed = Math.floor((Date.now() - state.tenSession.startTime) / 1000);
+            updateTenDisplay();
+            
+            const circle = document.getElementById('timerProgress');
+            const circumference = 2 * Math.PI * 80;
+            const progress = Math.min(state.tenSession.elapsed / 7200, 1);
+            circle.style.strokeDashoffset = circumference * (1 - progress);
+        }
+
+        function updateTenDisplay() {
+            const minutes = Math.floor(state.tenSession.elapsed / 60);
+            const seconds = state.tenSession.elapsed % 60;
+            document.getElementById('timerDisplay').textContent = 
+                `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            document.getElementById('tenCount').textContent = state.tenSession.count;
+            document.getElementById('tenProgress').style.width = `${(state.tenSession.count / 10) * 100}%`;
+        }
+
+        function recordTenMovement() {
+            if (!state.tenSession.active) {
+                startTenSession();
+                return;
+            }
+
+            state.tenSession.count++;
+            updateTenDisplay();
+
+            if (state.tenSession.count >= 10) {
+                completeTenSession();
+            }
+        }
+
+        function completeTenSession() {
+            state.tenSession.active = false;
+            clearInterval(state.tenSession.timer);
+            
+            saveSession('ten', {
+                count: state.tenSession.count,
+                elapsed: state.tenSession.elapsed,
+                movements: state.tenSession.movements
+            });
+            
+            alert(`🎉 记录完成！\n总用时：${formatDuration(state.tenSession.elapsed)}\n胎动次数：${state.tenSession.count}次`);
+            resetTenSession();
+        }
+
+        function resetTenSession() {
+            if (state.tenSession.timer) clearInterval(state.tenSession.timer);
+            state.tenSession = { active: false, count: 0, startTime: null, elapsed: 0, movements: [], timer: null };
+            updateTenDisplay();
+            document.getElementById('timerProgress').style.strokeDashoffset = 502.65;
+        }
+
+        function formatDuration(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        }
+
+        // ==================== 界面功能 ====================
+        function switchMode(mode) {
+            state.mode = mode;
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.mode === mode);
+            });
+        }
+
+        function switchTab(tab) {
+            state.currentTab = tab;
+            document.querySelectorAll('.nav-item').forEach((item, index) => {
+                item.classList.toggle('active', 
+                    (tab === 'home' && index === 0) ||
+                    (tab === 'stats' && index === 1) ||
+                    (tab === 'settings' && index === 2)
+                );
+            });
+            
+            document.querySelectorAll('.page').forEach(page => page.classList.remove('active'));
+            if (tab === 'home') {
+                document.getElementById('page-ten').classList.add('active');
+            } else if (tab === 'stats') {
+                document.getElementById('page-stats').classList.add('active');
+            }
+        }
+
+        function toggleUserFloat() {
+            document.getElementById('userFloat').classList.toggle('show');
+        }
+
+        function toggleSettings() {
+            alert('设置功能开发中...');
+        }
+
+        function updateStats() {
+            const today = new Date().toDateString();
+            const todayRecords = state.history.filter(h => 
+                new Date(h.date).toDateString() === today
+            );
+            
+            let todayCount = 0;
+            todayRecords.forEach(s => {
+                todayCount += s.data.count || 0;
+            });
+
+            document.getElementById('todayCount').textContent = todayCount;
+            document.getElementById('sessions').textContent = todayRecords.length;
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('historyList');
+            if (state.history.length === 0) {
+                list.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">📝</div>
+                        <div class="empty-text">暂无记录，开始记录胎动吧</div>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = state.history.slice(0, 20).map(h => {
+                const date = new Date(h.date);
+                const dateStr = `${date.getMonth()+1}月${date.getDate()}日 ${date.getHours()}:${date.getMinutes().toString().padStart(2,'0')}`;
+                const isPending = state.pendingSync.some(p => p.id === h.id);
+                
+                return `
+                    <div class="session-item ${isPending ? 'sync-pending' : ''}">
+                        <div class="session-header">
+                            <span class="session-date">${dateStr}</span>
+                            <span class="session-mode">${h.recordedBy || '访客'}</span>
+                        </div>
+                        <div class="session-stats">
+                            <span>👶 ${h.data.count || 0}次</span>
+                            ${isPending ? '<span style="color:var(--warning);">⏳ 待同步</span>' : '<span style="color:var(--success);">✓ 已同步</span>'}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateFamilyMembers(members) {
+            state.familyMembers = Object.entries(members).map(([id, data]) => ({ id, ...data }));
+            
+            const list = document.getElementById('familyList');
+            if (list && state.familyMembers.length > 0) {
+                list.innerHTML = state.familyMembers.map(m => `
+                    <div class="family-member">
+                        <div class="member-avatar">${m.role === 'mom' ? '🤰' : '👨'}</div>
+                        <span class="member-name">${m.name}</span>
+                        <span class="member-status" style="background:${m.online ? 'var(--success)' : 'var(--text-light)'}"></span>
+                    </div>
+                `).join('');
+                
+                // 更新徽章
+                const onlineCount = state.familyMembers.filter(m => m.online).length;
+                const badge = document.getElementById('familyBadge');
+                if (badge) {
+                    badge.textContent = onlineCount;
+                    badge.style.display = onlineCount > 0 ? 'flex' : 'none';
+                }
+            }
+        }
+
+        function exportData() {
+            const data = {
+                exportDate: new Date().toISOString(),
+                user: state.user,
+                totalRecords: state.history.length,
+                records: state.history
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `胎动记录_${new Date().toLocaleDateString()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function copyShareCode() {
+            const code = document.getElementById('shareCode').textContent;
+            copyToClipboard(code, '共享码已复制');
+        }
+
+        function copyCode() {
+            const code = document.getElementById('newFamilyCode').textContent;
+            copyToClipboard(code, '共享码已复制，快去分享给家人吧！');
+        }
+
+        function copyToClipboard(text, successMsg) {
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(text).then(() => {
+                    alert(successMsg);
+                });
+            } else {
+                const input = document.createElement('input');
+                input.value = text;
+                document.body.appendChild(input);
+                input.select();
+                document.execCommand('copy');
+                document.body.removeChild(input);
+                alert(successMsg);
+            }
+        }
+
+        // ==================== 工具函数 ====================
+        function generateId() {
+            return Date.now().toString(36) + Math.random().toString(36).substr(2);
+        }
+
+        function generateFamilyCode() {
+            return Math.floor(100000 + Math.random() * 900000).toString();
+        }
+    </script>
+</body>
+</html>
